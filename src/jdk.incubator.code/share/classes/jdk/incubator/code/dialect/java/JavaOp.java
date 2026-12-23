@@ -3365,6 +3365,121 @@ public sealed interface JavaOp extends ExternalizedOp.Externalizable {
     public abstract static sealed class SwitchOp extends AbstractOp
             implements JavaOp, Op.Nested, Op.Lowerable
             permits SwitchStatementOp, SwitchExpressionOp {
+
+        /**
+         * Builder for the predicate body of a switch operation.
+         *
+         * @param <O> the type of the switch operation to build.
+         */
+        public static class PredicateBuilder<O extends SwitchOp> {
+            final Body.Builder ancestor;
+            final Value target;
+            final CodeType resultType;
+            final List<Body.Builder> bodies;
+            final ActionBuilder<O> actionBuilder;
+            final Class<O> opType;
+
+            PredicateBuilder(Body.Builder ancestor, Value target, CodeType resultType, Class<O> opType) {
+                this.ancestor = ancestor;
+                this.target = target;
+                this.resultType = resultType;
+                this.bodies = new ArrayList<>();
+                this.opType = opType;
+                this.actionBuilder = new ActionBuilder<>(this);
+            }
+
+            /**
+             * Adds a predicate body to the switch operation.
+             *
+             * @param c a consumer that populates the predicate body
+             * @return a builder to add an action body to the switch operation
+             */
+            public ActionBuilder<O> predicate(Consumer<Block.Builder> c) {
+                Body.Builder body = Body.Builder.of(ancestor, CoreType.functionType(BOOLEAN, target.type()));
+                c.accept(body.entryBlock());
+                bodies.add(body);
+                return actionBuilder;
+            }
+
+            /**
+             * Adds predicate and action bodies for {@code default case}.
+             *
+             * @param c a consumer that populates the action body for {@code default case}
+             * @return a builder to add a predicate body to the switch operation
+             */
+            public PredicateBuilder<O> defaultAction(Consumer<Block.Builder> c) {
+                Body.Builder body = Body.Builder.of(ancestor, CoreType.functionType(BOOLEAN));
+                Block.Builder eb = body.entryBlock();
+                eb.add(core_yield(eb.add(constant(BOOLEAN, true))));
+                bodies.add(body);
+                return actionBuilder.action(c);
+            }
+
+            /**
+             * Adds predicate and action bodies for {@code case null}.
+             *
+             * @param c a consumer that populates the action body for {@code case null}
+             * @return a builder to add a predicate body to the switch operation
+             */
+            public PredicateBuilder<O> nullAction(Consumer<Block.Builder> c) {
+                Body.Builder body = Body.Builder.of(ancestor, CoreType.functionType(BOOLEAN, target.type()));
+                Block.Builder eb = body.entryBlock();
+                Value localTarget = eb.parameters().getFirst();
+                Value v = eb.add(eq(localTarget, eb.add(constant(localTarget.type(), null))));
+                eb.add(core_yield(v));
+                bodies.add(body);
+                return actionBuilder.action(c);
+            }
+
+            /**
+             * Adds predicate and action bodies for {@code case null, default}.
+             *
+             * @param c a consumer that populates the action body for {@code case null, default}
+             * @return a builder to add a predicate body to the switch operation
+             */
+            public PredicateBuilder<O> nullDefault(Consumer<Block.Builder> c) {
+                return nullAction(b -> b.add(switchFallthroughOp()))
+                        .defaultAction(c);
+            }
+
+            /**
+             * Completes the switch operation.
+             *
+             * @return the completed switch operation
+             */
+            public O build() {
+                SwitchOp op = opType.equals(SwitchExpressionOp.class) ?
+                        new SwitchExpressionOp(resultType, target, bodies) :
+                        new SwitchStatementOp(target, bodies);
+                return opType.cast(op);
+            }
+        }
+
+        /**
+         * Builder for the action body of a switch operation.
+         *
+         * @param <O> the type of the switch operation to build.
+         */
+        public static class ActionBuilder<O extends SwitchOp> {
+            final PredicateBuilder<O> predicateBuilder;
+
+            ActionBuilder(PredicateBuilder<O> predicateBuilder) {
+                this.predicateBuilder = predicateBuilder;
+            }
+
+            /**
+             * Adds an action body to the switch operation.
+             *
+             * @param c a consumer that populates the action body
+             * @return a builder to add a predicate body to the switch operation
+             */
+            public PredicateBuilder<O> action(Consumer<Block.Builder> c) {
+                Body.Builder body = Body.Builder.of(predicateBuilder.ancestor, CoreType.functionType(predicateBuilder.resultType));
+                c.accept(body.entryBlock());
+                predicateBuilder.bodies.add(body);
+                return predicateBuilder;
+            }
+        }
         private Case defaultCase;
         private Case nullCase;
         private List<Case> cases;
@@ -7379,6 +7494,21 @@ public sealed interface JavaOp extends ExternalizedOp.Externalizable {
     }
 
     /**
+     * Creates a switch expression builder.
+     *
+     * @param ancestor   the nearest ancestor body builder to which body builders for this operation are
+     *                   connected, or {@code null} if they are isolated
+     * @param target     the switch target value
+     * @param resultType the result type of the expression
+     * @return the switch expression builder
+     */
+    public static SwitchOp.PredicateBuilder<SwitchExpressionOp> switchExpression(Body.Builder ancestor, Value target,
+                                                                                 CodeType resultType) {
+        Objects.requireNonNull(resultType);
+        return new SwitchOp.PredicateBuilder<>(ancestor, target, resultType, SwitchExpressionOp.class);
+    }
+
+    /**
      * Creates a switch statement operation.
      * <p>
      * Case bodies are provided as pairs of bodies, where the first body of each pair is the predicate body and the
@@ -7390,6 +7520,18 @@ public sealed interface JavaOp extends ExternalizedOp.Externalizable {
      */
     public static SwitchStatementOp switchStatement(Value target, List<Body.Builder> bodies) {
         return new SwitchStatementOp(target, bodies);
+    }
+
+    /**
+     * Creates a switch statement builder.
+     *
+     * @param ancestor   the nearest ancestor body builder to which body builders for this operation are
+     *                   connected, or {@code null} if they are isolated
+     * @param target     the switch target value
+     * @return the switch statement builder
+     */
+    public static SwitchOp.PredicateBuilder<SwitchStatementOp> switchStatement(Body.Builder ancestor, Value target) {
+        return new SwitchOp.PredicateBuilder<>(ancestor, target, VOID, SwitchStatementOp.class);
     }
 
     /**

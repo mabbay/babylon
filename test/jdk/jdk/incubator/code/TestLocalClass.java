@@ -23,6 +23,17 @@ public class TestLocalClass {
         }
     }
 
+    private int field;
+
+    @Reflect
+    void lc2() {
+        class LC2 {
+            int m() {
+                return field;
+            }
+        }
+    }
+
     @Test
     void printModels() {
         Arrays.stream(this.getClass().getDeclaredMethods()).filter(m -> m.isAnnotationPresent(Reflect.class))

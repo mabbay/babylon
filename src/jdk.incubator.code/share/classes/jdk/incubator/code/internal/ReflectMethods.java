@@ -458,7 +458,8 @@ public class ReflectMethods extends TreeTranslatorPrev {
             // before all other arguments.
             // @@@ Inner classes.
             // We need to capture all "this", in nested order, as arguments.
-            if (!tree.getModifiers().getFlags().contains(Modifier.STATIC)) {
+            boolean isInstanceMethod = !tree.getModifiers().getFlags().contains(Modifier.STATIC);
+            if (isInstanceMethod) {
                 parameters.add(typeToCodeType(tree.sym.owner.type));
                 blockArgOffset++;
             }
@@ -469,6 +470,10 @@ public class ReflectMethods extends TreeTranslatorPrev {
 
             this.stack = this.top = new BodyStack(parent, tree.body, bodySignature);
 
+            if (isInstanceMethod) {
+                // to correctly translate outer field read in a local class
+                top.localToOp.put(tree.sym.owner, top.block.parameters().getFirst());
+            }
             // @@@ this as local variable? (it can never be stored to)
             for (int i = 0 ; i < tree.params.size() ; i++) {
                 Op.Result paramOp = append(CoreOp.var(
@@ -1047,7 +1052,7 @@ public class ReflectMethods extends TreeTranslatorPrev {
                         if (sym.isStatic()) {
                             result = append(JavaOp.fieldLoad(resultType, fr));
                         } else {
-                            result = append(JavaOp.fieldLoad(resultType, fr, thisValue()));
+                            result = append(JavaOp.fieldLoad(resultType, fr, getValue(tree.sym.owner)));
                         }
                     }
                 }

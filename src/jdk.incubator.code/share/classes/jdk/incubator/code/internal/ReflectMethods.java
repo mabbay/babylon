@@ -444,6 +444,10 @@ public class ReflectMethods extends TreeTranslatorPrev {
         private Type bodyTarget;
 
         BodyScanner(JCMethodDecl tree) {
+            this(tree, null);
+        }
+
+        BodyScanner(JCMethodDecl tree, BodyStack parent) {
             this.tree = tree;
             this.name = tree.name;
             this.isLambdaReflectable = false;
@@ -463,7 +467,7 @@ public class ReflectMethods extends TreeTranslatorPrev {
             FunctionType bodySignature = CoreType.functionType(
                     typeToCodeType(tree.sym.type.getReturnType()), parameters);
 
-            this.stack = this.top = new BodyStack(null, tree.body, bodySignature);
+            this.stack = this.top = new BodyStack(parent, tree.body, bodySignature);
 
             // @@@ this as local variable? (it can never be stored to)
             for (int i = 0 ; i < tree.params.size() ; i++) {
@@ -2606,6 +2610,26 @@ public class ReflectMethods extends TreeTranslatorPrev {
         @Override
         public void visitClassDef(JCClassDecl tree) {
             computeCapturesIfNeeded(tree);
+
+            pushBody(tree, FunctionType.FUNCTION_TYPE_VOID);// body for classDeclOp
+
+            // methods declarations
+            List<JCTree> methodsDec = tree.defs.stream().filter(d -> d instanceof JCMethodDecl).toList();
+            for (JCTree t : methodsDec) {
+                JCMethodDecl md = (JCMethodDecl) t;
+                if (md.sym.isConstructor()) {
+                    continue;
+                }
+                // We pass the stack to have the mapping of symbols to values available
+                CoreOp.FuncOp funcOp = new BodyScanner(md, stack).scanMethod();
+                append(funcOp);
+            }
+
+            append(CoreOp.core_yield());
+            Body.Builder body = stack.body;
+            popBody();
+
+            result = append(JavaOp.classDecl((ClassType) symbolToErasedDesc(tree.sym), body));
         }
 
         AssertionError unreachable() {

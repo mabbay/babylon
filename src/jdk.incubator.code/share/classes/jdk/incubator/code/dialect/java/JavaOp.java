@@ -1637,6 +1637,56 @@ public sealed interface JavaOp extends ExternalizedOp.Externalizable {
         }
     }
 
+    @OpDeclaration(ClassDeclOp.NAME)
+    public static final class ClassDeclOp extends AbstractOp implements JavaOp, Op.Nested {
+
+        static final String NAME = "class.decl";
+        static final String ATTRIBUTE_CLASS_TYPE = NAME + ".type";
+
+        private final ClassType classType;
+        private final Body fieldsAndMethods;
+
+        ClassDeclOp(ExternalizedOp def) {
+            this(requireAttribute(def, ATTRIBUTE_CLASS_TYPE, true, ClassType.class),
+                    def.bodyDefinitions().get(0));
+        }
+
+        ClassDeclOp(ClassType classType, Body.Builder fieldsAndMethods) {
+            super(List.of());
+
+            this.classType = classType;
+            this.fieldsAndMethods = fieldsAndMethods.build(this);
+        }
+
+        ClassDeclOp(ClassDeclOp that, CodeContext cc, CodeTransformer ct) {
+            super(that, cc);
+
+            this.classType = that.classType;
+            this.fieldsAndMethods = that.fieldsAndMethods.transform(cc, ct).build(this);
+        }
+
+        @Override
+        public Op transform(CodeContext cc, CodeTransformer ct) {
+            return new ClassDeclOp(this, cc, ct);
+        }
+
+        @Override
+        public CodeType resultType() {
+            // @@@ for now
+            return VOID;
+        }
+
+        @Override
+        public List<Body> bodies() {
+            return List.of(fieldsAndMethods);
+        }
+
+        @Override
+        public Map<String, Object> externalize() {
+            return Map.of("", classType);
+        }
+    }
+
     /**
      * The exception region start operation, that can model entry into an exception region.
      * <p>
@@ -6398,6 +6448,7 @@ public sealed interface JavaOp extends ExternalizedOp.Externalizable {
             case "sub" -> new SubOp(def);
             case "throw" -> new ThrowOp(def);
             case "xor" -> new XorOp(def);
+            case "class.decl" -> new ClassDeclOp(def);
             default -> null;
         };
         if (op != null) {
@@ -6910,6 +6961,10 @@ public sealed interface JavaOp extends ExternalizedOp.Externalizable {
      */
     public static CastOp cast(CodeType resultType, JavaType t, Value v) {
         return new CastOp(resultType, t, v);
+    }
+
+    public static ClassDeclOp classDecl(ClassType classType, Body.Builder fieldsAndMethods) {
+        return new ClassDeclOp(classType, fieldsAndMethods);
     }
 
     /**
